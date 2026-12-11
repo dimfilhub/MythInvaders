@@ -9,7 +9,7 @@ Each sprite is a grid of letters.  Every letter is a colour of the palette below
 Most monsters are symmetric, so only the LEFT half is typed and the script mirrors it.
 
 Run it with any Python that has Pillow, for example the Toolkit's own:
-    ~/VSCodeProjects/STOS-Toolkit/.venv/bin/python tools/make_art.py
+    <Toolkit folder>/.venv/bin/python tools/make_art.py
 It writes:  art/sprites/*.png   art/PALETTE.MBK   docs/sprites.png
 Then build the bank with the Toolkit:   stos-toolkit build
 """
@@ -368,8 +368,13 @@ def main():
     sheet.save(os.path.join(ROOT, "docs", "sprites.png"))
 
     # the palette as a tiny sprite bank: the Toolkit builds every bank with exactly these colours
-    toolkit = os.environ.get("STOS_TOOLKIT", os.path.expanduser("~/VSCodeProjects/STOS-Toolkit"))
-    sys.path.insert(0, os.path.join(toolkit, "src"))
+    try:
+        import stos_toolkit  # noqa: F401  (found when run with the Toolkit's own Python)
+    except ImportError:
+        if "STOS_TOOLKIT" not in os.environ:
+            sys.exit("Cannot find the STOS-Toolkit. Run this script with the Toolkit's Python "
+                     "(<Toolkit folder>/.venv/bin/python), or set STOS_TOOLKIT to the Toolkit folder.")
+        sys.path.insert(0, os.path.join(os.environ["STOS_TOOLKIT"], "src"))
     from stos_toolkit.png_sprites import build_sprite_bank
     from stos_toolkit.mbk import write_bank
     words = [w for _, w in PALETTE]

@@ -7,7 +7,7 @@ Only palette colours are used and the text is drawn without anti-aliasing, so th
 Like make_art.py this script is optional: you can draw art/title.png in any program instead (320 x 200,
 16 colours of the palette).
 
-    ~/VSCodeProjects/STOS-Toolkit/.venv/bin/python tools/make_title.py
+    python3 tools/make_title.py        (any Python with Pillow)
 """
 import os
 

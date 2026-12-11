@@ -3,6 +3,4 @@
 # the emulated drive: a copy of your STOS and the program to run
 /hatari/hd/
 .DS_Store
-# the Toolkit remembers here what it built
-/.stos-toolkit/
 __pycache__/

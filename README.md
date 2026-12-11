@@ -67,6 +67,7 @@ Toolkit to rebuild what changed. By hand: `stos-toolkit build .`
 
 To redraw everything from the text grids:
 
-    python3 tools/make_art.py        # needs Pillow, and the Toolkit folder (set STOS_TOOLKIT if it is not
-                                     # ~/VSCodeProjects/STOS-Toolkit)
+    <Toolkit folder>/.venv/bin/python tools/make_art.py    # the Toolkit's Python has Pillow and the Toolkit
     stos-toolkit build .
+
+With another Python, install Pillow and set `STOS_TOOLKIT` to the Toolkit folder first.
