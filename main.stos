@@ -1,0 +1,470 @@
+' ==============================================================================
+' MYTH INVADERS - a Space Invaders clone from Greek mythology, in STOS BASIC
+'
+' A hoplite defends Olympus against the monsters of Tartarus: Harpies, Minotaurs and
+' Medusas march down the screen, drop Greek fire, and Pegasus flies by for bonus points.
+'
+' Keys:  LEFT / RIGHT arrows (or A / D)   move        SPACE   throw a spear        Q  quit
+'
+' Files:  main.stos            this program (STOS Studio turns it into a numbered .asc)
+'         assets/SPRITES.MBK   all the sprites, built by the STOS-Toolkit from art/sprites/*.png
+'         tools/make_art.py    draws the PNGs and the 16-colour palette
+'
+' Take care with variable names: STOS finds keywords INSIDE them (a name with "or" in it
+' breaks the line).  That is why variables here are short, like sc, lv, px.
+' ==============================================================================
+
+mode 0 : key off : flash off : curs off : hide on : cls
+key speed 2,6
+
+' ---- the sprites: ONE bank, loaded into bank 1 (STOS draws sprites from bank 1 only) ----
+'   1 hoplite   2 spear   3-4 harpy   5-6 minotaur   7-8 medusa   9-10 Greek fire
+'   11-12 Pegasus   13-15 explosion
+' The hot spot of every sprite is its top left corner, so SPRITE n,x,y,i puts that corner at x,y.
+load "C:\CODE\SPRITES.MBK"
+
+' STOS does not read the palette from the bank: set it here (make_art.py prints this line).
+' Colours: 0 black  1 white  4 gold  6 red  8 light blue  ... 15 = the temple ruins
+palette $000,$777,$455,$222,$750,$530,$700,$036,$247,$362,$571,$753,$420,$525,$770,$676
+
+' ---- the invaders: 8 columns x 4 rows, number k = row * 8 + column ----
+nc=8 : nr=4 : nt=nc*nr
+' ia(k) = 1 while invader k is alive
+dim ia(31)
+' where invader k is on the screen (top left corner)
+dim ix(31),iy(31)
+' ---- the monsters' bombs: 3 at most ----
+' active, x, y.  Slot 3 is only a guard: fa(3) stays 1 (see @newbomb)
+dim fa(3),fx(3),fy(3)
+fa(3)=1
+' ---- the temples: 4 of them, each 6 x 4 blocks of 4 x 4 pixels ----
+' bk(kb) = block strength: 2 = whole, 1 = damaged, 0 = gone
+dim bk(95)
+
+hi=0
+goto @title
+
+' ==============================================================================
+' NEW GAME
+' ==============================================================================
+@newgame
+sc=0 : lv=3 : wv=1 : qq=0
+bell
+gosub @newwave
+
+' ==============================================================================
+' THE GAME LOOP: once per frame, everything moves a little
+' ==============================================================================
+@game
+   ' UPDATE OFF (see @newwave) means STOS only redraws the sprites when we say so.
+   ' Doing it once, right after the vertical blank, keeps the picture steady.
+   wait vbl : update
+   gosub @input
+   gosub @spear
+   gosub @bombs
+   gosub @pegasus
+   gosub @march
+   gosub @blasts
+   if na=0 then gosub @wavedone
+   if lv=0 then goto @gameover
+   if qq=1 then goto @quit
+   goto @game
+
+' ==============================================================================
+' TITLE SCREEN
+' ==============================================================================
+@title
+   sprite off : cls : sprite on : update off
+   ' the title picture (made by the Toolkit from art/title.png) fills the screen
+   load "C:\CODE\TITLE.PI1"
+   pen 13 : locate 0,19 : centre "ARROWS or A D  MOVE     SPACE  SPEAR"
+   pen 9 : locate 0,23 : centre "HI SCORE "+str$(hi)
+   tt=0
+   repeat
+      wait vbl : tt=tt+1
+      if (tt mod 50)<30 then pen 1 else pen 0
+      locate 0,21 : centre "PRESS SPACE TO BEGIN"
+      k$=upper$(inkey$)
+      if k$="Q" then goto @quit
+   until k$=" "
+   clear key
+   goto @newgame
+
+' ==============================================================================
+' A NEW WAVE: draw the ground, the temples and the invaders
+' ==============================================================================
+@newwave
+   ' UPDATE OFF: from now on sprites are redrawn only when we call UPDATE (once a frame, in @game).
+   ' With the automatic redraw running in the background, PUT SPRITE stamps came out unreliable.
+   sprite off : cls : sprite on : update off
+   ' the ground
+   ink 5 : bar 0,194 to 319,199 : ink 4 : bar 0,194 to 319,195
+   gosub @sky
+   gosub @temples
+   ' later waves start lower
+   sl=wv-1 : if sl>3 then sl=3
+   for r=0 to nr-1
+      for c=0 to nc-1
+         k=r*nc+c
+         ia(k)=1 : ix(k)=24+c*24 : iy(k)=40+sl*8+r*20
+      next c
+   next r
+   na=nt : dr=1 : dx=4 : dy=0 : kc=0 : af=0 : bz=0 : yb=0
+   px=152 : md=0 : mt=0 : sa=0 : zt=-1 : bn=0 : bt=0 : ft=0 : qt=300+rnd(300)
+   for i=0 to 2 : fa(i)=0 : sprite 5+i,-64,0,9 : next i
+   sprite 2,-64,0,2 : sprite 3,-64,0,11 : sprite 4,-64,0,13
+   for k=0 to nt-1 : gosub @draw : next k
+   sprite 15,-64,0,1
+   sprite 1,px,176,1
+   gosub @hud
+   gosub @cycle
+   return
+
+' ------------------------------------------------------------------ the sky of Olympus
+' A band behind the hoplite, rows 168-193: below the temples and below every place an invader
+' is wiped (those wipes use ink 0 and would punch black holes in a picture).  It only reuses
+' colours of the palette: 7 deep blue, 8 light blue, 15 pale haze, 11 peach, 14 gold, 2/3 rock, 1 snow.
+' STOS cannot blend colours, so the gradient is made of bands, and where two bands meet the rows
+' alternate between both colours (a poor man's dither).
+@sky
+   ink 7 : bar 0,168 to 319,171
+   for gr=172 to 177 : ink 7+(gr mod 2) : bar 0,gr to 319,gr : next gr
+   ink 8 : bar 0,178 to 319,181
+   for gr=182 to 185
+      ink 8 : if (gr mod 2)=1 then ink 15
+      bar 0,gr to 319,gr
+   next gr
+   ink 15 : bar 0,186 to 319,187
+   for gr=188 to 193
+      ink 15 : if (gr mod 2)=1 then ink 11
+      bar 0,gr to 319,gr
+   next gr
+   ' a few clouds
+   ink 1
+   bar 14,170 to 40,171 : bar 20,169 to 32,169
+   bar 140,170 to 168,171 : bar 148,169 to 162,169
+   bar 214,171 to 236,171 : bar 220,170 to 230,170
+   ' Mount Olympus, a lesser peak and a dark foothill; each row is a bar, wider by 2 pixels
+   ' either side per row.  The right half is in shade, the top rows are snow.
+   gx=80 : gy=172 : gh=21 : ca=2 : cb=3 : gosub @peak
+   gx=250 : gy=176 : gh=17 : ca=2 : cb=3 : gosub @peak
+   gx=168 : gy=183 : gh=10 : ca=3 : cb=3 : gosub @peak
+   return
+
+' a mountain with its top at gx,gy, gh+1 rows high; colours ca (lit side) and cb (shade)
+@peak
+   for gr=0 to gh
+      ink ca : bar gx-gr*2,gy+gr to gx,gy+gr
+      ink cb : if gr>0 then bar gx+1,gy+gr to gx+gr*2,gy+gr
+   next gr
+   if gh<15 then return
+   ink 1
+   for gr=0 to 4 : bar gx-gr*2,gy+gr to gx+gr*2,gy+gr : next gr
+   return
+
+' ------------------------------------------------------------------ the score line
+@hud
+   paper 0
+   pen 1 : locate 0,0 : print "SCORE ";sc;"       "
+   pen 9 : locate 13,0 : print "HI ";hi;"      "
+   pen 8 : locate 23,0 : print "WAVE ";wv;"  "
+   pen 4 : locate 31,0 : print "LIVES ";lv
+   return
+
+' ==============================================================================
+' THE INVADERS
+' ==============================================================================
+' Draw invader k: sprite 15 is moved there and stamped on the screen with PUT SPRITE.
+' (UPDATE makes STOS draw the sprite NOW; PUT SPRITE without it often stamps nothing.)
+' Rows 0, 1, 2+ are Harpies, Minotaurs and Medusas; af = 0 / 1 picks the animation picture.
+@draw
+   tp=int(k/nc) : if tp>2 then tp=2
+   sprite 15,ix(k),iy(k),3+tp*2+af
+   update
+   put sprite 15
+   return
+
+' ONE invader moves per frame, like in the arcade original: that is why the army speeds up
+' when there are fewer of them.  The loop below finds the next living one.
+@march
+   if na=0 then return
+   while ia(kc)=0
+      kc=kc+1 : if kc>=nt then kc=0 : gosub @cycle
+   wend
+   ' where this invader goes next
+   nx=ix(kc)+dx : ny=iy(kc)+dy
+   ' they trample the temples
+   if ny>=134 and bz=0 then bz=1 : gosub @raze
+   ' Three steps, in this order so the invader is never missing for long:
+   ' 1. show sprite 15 at the new place (UPDATE draws it now)  2. wipe the old picture
+   ' 3. PUT SPRITE stamps the new picture on the screen for good
+   tp=int(kc/nc) : if tp>2 then tp=2
+   sprite 15,nx,ny,3+tp*2+af : update
+   ink 0 : bar ix(kc),iy(kc) to ix(kc)+15,iy(kc)+15
+   put sprite 15
+   ix(kc)=nx : iy(kc)=ny
+   ' they reached the hoplite
+   if ny>=160 then lv=0 : boom
+   kc=kc+1 : if kc>=nt then kc=0 : gosub @cycle
+   return
+
+' A new round of marching starts: look at the army's edges and choose its next step.
+@cycle
+   af=1-af
+   xl=999 : xr=0 : yb=0
+   for k=0 to nt-1
+      if ia(k)=1 then if ix(k)<xl then xl=ix(k)
+      if ia(k)=1 then if ix(k)>xr then xr=ix(k)
+      if ia(k)=1 then if iy(k)+16>yb then yb=iy(k)+16
+   next k
+   dx=4*dr : dy=0
+   ' right edge: down, then back
+   if dr=1 and xr+dx>304 then dy=8 : dr=-1 : dx=0 : return
+   ' left edge
+   if dr=-1 and xl+dx<8 then dy=8 : dr=1 : dx=0
+   return
+
+' ==============================================================================
+' THE HOPLITE
+' ==============================================================================
+' STOS has no "key is held down" test, so every key press (and every auto-repeat) moves
+' the hoplite for a few frames.  The joystick (JLEFT, JRIGHT, FIRE) works as well.
+@input
+   k$=inkey$ : clear key : sn=0
+   if k$=chr$(0) then sn=scancode
+   k$=upper$(k$)
+   fr=0
+   if k$="A" or sn=75 then md=-1 : mt=3
+   if k$="D" or sn=77 then md=1 : mt=3
+   if k$=" " then fr=1
+   if k$="Q" then qq=1
+   if jleft then md=-1 : mt=3
+   if jright then md=1 : mt=3
+   if fire then fr=1
+   if mt>0 then px=px+md*5 : mt=mt-1
+   if px<8 then px=8
+   if px>304 then px=304
+   sprite 1,px,176,1
+   if fr=1 and sa=0 then sa=1 : sx=px : sy=162 : sprite 2,sx,sy,2 : shoot
+   return
+
+' ==============================================================================
+' THE SPEAR: one at a time, flies up until it hits something
+' ==============================================================================
+@spear
+   if sa=0 then return
+   sy=sy-8
+   if sy<12 then gosub @spearoff : return
+   sprite 2,sx,sy,2
+   ' the tip of the spear
+   tx=sx+12
+   ' a temple?
+   hx=tx : hy=sy : gosub @hitblock
+   if hk=0 then hy=sy+4 : gosub @hitblock
+   if hk=1 then gosub @spearoff : return
+   ' the Pegasus?
+   if bn=1 and sy<28 and tx>=qx and tx<qx+32 then gosub @bonus : return
+   ' an invader?  (only worth looking when the spear is level with the army)
+   if sy>yb then return
+   k=0
+   while k<nt
+      if ia(k)=1 and tx>=ix(k) and tx<ix(k)+16 and sy<iy(k)+16 and sy>iy(k)-8 then gosub @killed : k=nt
+      k=k+1
+   wend
+   return
+
+@killed
+   ia(k)=0 : na=na-1
+   ink 0 : bar ix(k),iy(k) to ix(k)+15,iy(k)+15
+   tp=int(k/nc) : if tp>2 then tp=2
+   sc=sc+30-tp*10
+   if sc>hi then hi=sc
+   zx=ix(k) : zy=iy(k) : zt=0
+   boom
+   gosub @spearoff
+   gosub @hud
+   return
+
+@bonus
+   bp=(1+rnd(5))*50 : sc=sc+bp
+   if sc>hi then hi=sc
+   bn=0 : qt=ft+300+rnd(300) : sprite 3,-64,0,11
+   zx=qx : zy=12 : zt=0
+   cx=int(qx/8) : if cx<0 then cx=0
+   if cx>35 then cx=35
+   pen 4 : locate cx,2 : print bp : bt=30
+   bell
+   gosub @spearoff
+   gosub @hud
+   return
+
+@spearoff
+   sa=0 : sprite 2,-64,0,2
+   return
+
+' ==============================================================================
+' EXPLOSIONS: sprite 4 plays pictures 13, 14, 15 and then disappears
+' ==============================================================================
+@blasts
+   if bt>0 then bt=bt-1 : if bt=0 then ink 0 : bar 0,16 to 319,23
+   if zt<0 then return
+   zt=zt+1
+   if zt>=6 then zt=-1 : sprite 4,-64,0,13 : return
+   sprite 4,zx,zy,13+int(zt/2)
+   return
+
+' ==============================================================================
+' THE MONSTERS' BOMBS (Greek fire)
+' ==============================================================================
+@bombs
+   ' sometimes a monster drops one: the lowest living invader of a random column
+   bc=50-wv*4 : if bc<16 then bc=16
+   if rnd(bc)=0 and na>0 then gosub @newbomb
+   for j=0 to 2
+      if fa(j)=1 then gosub @movebomb
+   next j
+   return
+
+@newbomb
+   ' find a free slot.  STOS evaluates BOTH sides of AND, so fa(j) is read even when j=3;
+   ' that is why the arrays have a 4th element, always 1, which stops the loop.
+   j=0
+   while j<3 and fa(j)=1 : j=j+1 : wend
+   ' all 3 bombs are flying already
+   if j=3 then return
+   cc=rnd(nc-1)
+   for r=nr-1 to 0 step -1
+      k=r*nc+cc
+      if ia(k)=1 then fa(j)=1 : fx(j)=ix(k) : fy(j)=iy(k)+14 : r=0
+   next r
+   return
+
+@movebomb
+   bv=3+int(wv/2) : if bv>6 then bv=6
+   fy(j)=fy(j)+bv
+   sprite 5+j,fx(j),fy(j),9+int(fy(j)/4) mod 2
+   ' the flame's tip
+   hx=fx(j)+7 : hy=fy(j)+11
+   gosub @hitblock
+   if hk=1 then gosub @bombgone : return
+   if hy>=192 then gosub @bombgone : return
+   if hy>=178 and hx>=px+1 and hx<=px+13 then gosub @bombgone : gosub @hit
+   return
+
+@bombgone
+   fa(j)=0 : sprite 5+j,-64,0,9
+   return
+
+' ==============================================================================
+' THE HOPLITE IS HIT
+' ==============================================================================
+@hit
+   boom
+   lv=lv-1 : gosub @hud
+   for i=0 to 2 : fa(i)=0 : sprite 5+i,-64,0,9 : next i
+   gosub @spearoff
+   sprite 1,-64,0,1
+   for i=0 to 17
+      sprite 4,px,176,13+(i mod 3)
+      wait vbl : update : wait vbl
+   next i
+   sprite 4,-64,0,13 : zt=-1
+   mt=0
+   if lv>0 then px=152 : sprite 1,px,176,1
+   return
+
+' ==============================================================================
+' PEGASUS: flies across the top now and then, always from left to right
+' ==============================================================================
+@pegasus
+   ft=ft+1
+   if bn=1 then goto @fly
+   if ft<qt then return
+   bn=1 : qx=-32 : bell
+   return
+@fly
+   qx=qx+3
+   sprite 3,qx,12,11+int(ft/4) mod 2
+   if qx>324 then bn=0 : qt=ft+300+rnd(300) : sprite 3,-64,0,11
+   return
+
+' ==============================================================================
+' THE TEMPLES: 4 ruins made of blocks.  A block is drawn with BAR; a hit makes it darker,
+' a second hit removes it.  The program keeps the blocks in the array bk(), because a sprite
+' paints over the screen, so reading pixels back with POINT would be unreliable.
+' ==============================================================================
+@temples
+   for m=0 to 3
+      for r=0 to 3
+         for c=0 to 5
+            kb=m*24+r*6+c
+            bk(kb)=2
+            ' the pointed roof
+            if r=0 and (c=0 or c=5) then bk(kb)=0
+            ' the doorway
+            if r>=2 and (c=2 or c=3) then bk(kb)=0
+         next c
+      next r
+      ' a fresh temple is drawn with 4 bars (faster than 18 blocks one by one):
+      ' the roof, the wall, and two pillars
+      bx=40+m*70
+      ink 15
+      bar bx+4,150 to bx+19,153
+      bar bx,154 to bx+23,157
+      bar bx,158 to bx+7,165
+      bar bx+16,158 to bx+23,165
+   next m
+   return
+
+' draw block kb in the colour that fits its strength
+@block
+   ub=int(kb/24) : vb=int((kb mod 24)/6) : wb=kb mod 6
+   if bk(kb)=0 then ink 0
+   if bk(kb)=1 then ink 2
+   if bk(kb)=2 then ink 15
+   bar 40+ub*70+wb*4,150+vb*4 to 43+ub*70+wb*4,153+vb*4
+   return
+
+' Does the point hx,hy touch a block?  If so, hk=1 and the block is damaged.
+@hitblock
+   hk=0
+   if hy<150 or hy>165 or hx<40 then return
+   ub=int((hx-40)/70)
+   if ub>3 then return
+   wb=int((hx-40-ub*70)/4)
+   if wb>5 then return
+   vb=int((hy-150)/4)
+   kb=ub*24+vb*6+wb
+   if bk(kb)>0 then bk(kb)=bk(kb)-1 : gosub @block : hk=1
+   return
+
+' the army has reached the temples: they are trampled
+@raze
+   for kb=0 to 95
+      if bk(kb)>0 then bk(kb)=0 : gosub @block
+   next kb
+   return
+
+' ==============================================================================
+' WAVE CLEARED / GAME OVER / QUIT
+' ==============================================================================
+@wavedone
+   for i=0 to 2 : fa(i)=0 : sprite 5+i,-64,0,9 : next i
+   gosub @spearoff
+   bell
+   pen 4 : locate 0,16 : centre "WAVE CLEARED"
+   for i=1 to 100 : wait vbl : next i
+   wv=wv+1
+   gosub @newwave
+   return
+
+@gameover
+   pen 6 : locate 0,16 : centre "G A M E   O V E R"
+   boom
+   for i=1 to 150 : wait vbl : next i
+   goto @title
+
+@quit
+update on : sprite off
+default
+end

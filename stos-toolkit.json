@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "name": "sprites",
+      "type": "sprites",
+      "source": [
+        "art/sprites/01_hoplite.png",
+        "art/sprites/02_spear.png",
+        "art/sprites/03_harpy_a.png",
+        "art/sprites/04_harpy_b.png",
+        "art/sprites/05_minotaur_a.png",
+        "art/sprites/06_minotaur_b.png",
+        "art/sprites/07_medusa_a.png",
+        "art/sprites/08_medusa_b.png",
+        "art/sprites/09_fire_a.png",
+        "art/sprites/10_fire_b.png",
+        "art/sprites/11_pegasus_a.png",
+        "art/sprites/12_pegasus_b.png",
+        "art/sprites/13_burst_1.png",
+        "art/sprites/14_burst_2.png",
+        "art/sprites/15_burst_3.png"
+      ],
+      "output": "assets/SPRITES.MBK",
+      "settings": {
+        "palette_file": "art/PALETTE.MBK"
+      }
+    },
+    {
+      "name": "title",
+      "type": "screen",
+      "source": "art/title.png",
+      "output": "assets/TITLE.PI1",
+      "settings": {
+        "palette_file": "art/PALETTE.MBK",
+        "dither": "none"
+      }
+    }
+  ]
+}
